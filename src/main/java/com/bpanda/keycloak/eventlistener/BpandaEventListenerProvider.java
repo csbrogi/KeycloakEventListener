@@ -4,7 +4,6 @@ import com.bpanda.keycloak.handler.IKeycloakEventHandler;
 import com.bpanda.keycloak.handler.KeycloakEventHandlerFactory;
 import com.bpanda.keycloak.model.*;
 import de.mid.smartfacts.bpm.dtos.event.v1.EventMessages;
-import org.apache.kafka.clients.producer.KafkaProducer;
 import org.keycloak.email.EmailException;
 import org.keycloak.email.EmailTemplateProvider;
 import org.keycloak.events.Event;
@@ -40,8 +39,8 @@ public class BpandaEventListenerProvider implements EventListenerProvider {
     private final List<String> ignoredErrors;
     private int eventCount = 0;
 
-    public BpandaEventListenerProvider(String identityHost, String identityPort, KafkaProducer producer, BpandaInfluxDBClient bpandaInfluxDBClient, KeycloakSession keycloakSession, String kafkaHostAndPort, String ignoredErrorTypes, String ignoredErrors) {
-        this.kafkaAdapter = new KafkaAdapter(producer, identityHost, identityPort, kafkaHostAndPort);
+    public BpandaEventListenerProvider(KafkaAdapter kafkaAdapter, BpandaInfluxDBClient bpandaInfluxDBClient, KeycloakSession keycloakSession, String ignoredErrorTypes, String ignoredErrors) {
+        this.kafkaAdapter = kafkaAdapter;
         this.keycloakSession = keycloakSession;
         this.bpandaInfluxDBClient = bpandaInfluxDBClient;
         this.ignoredErrorTypes = List.of(ignoredErrorTypes.split(","));

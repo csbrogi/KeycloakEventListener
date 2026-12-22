@@ -20,9 +20,7 @@ import java.util.stream.Collectors;
 
 public class BpandaEventListenerProviderFactory implements EventListenerProviderFactory {
     private static final Logger log = LoggerFactory.getLogger(BpandaEventListenerProviderFactory.class);
-    private KafkaProducer producer;
-
-    private KafkaAdapter adapter;
+    private KafkaAdapter adapter; // null, if Kafka is not configured
 
     private BpandaInfluxDBClient bpandaInfluxDBClient;
 
@@ -41,7 +39,7 @@ public class BpandaEventListenerProviderFactory implements EventListenerProvider
 
     @Override
     public EventListenerProvider create(KeycloakSession aKeycloakSession) {
-        return new BpandaEventListenerProvider(this.identityHost, identityPort, producer, bpandaInfluxDBClient, aKeycloakSession, kafkaHost + ":" + kafkaPort, ignoredErrorTypes, ignoredErrors);
+        return new BpandaEventListenerProvider(adapter != null ? adapter : KafkaAdapter.disabled(), bpandaInfluxDBClient, aKeycloakSession, ignoredErrorTypes, ignoredErrors);
     }
 
     @Override
@@ -61,17 +59,9 @@ public class BpandaEventListenerProviderFactory implements EventListenerProvider
         updateTime *= 1000;
 
         if (null != kafkaHost && null != kafkaPort) {
-            ClassLoader oldClassLoader = Thread.currentThread().getContextClassLoader();
-            Thread.currentThread().setContextClassLoader(null);
             Properties properties = getProperties(kafkaHost, kafkaPort);
-            try {
-                producer = new KafkaProducer<>(properties);
-                adapter = new KafkaAdapter(producer, identityHost, identityPort, kafkaHost + ":" + kafkaPort);
-                log.info("Connected to Kafka Server at {}:{}", kafkaHost, kafkaPort);
-            } catch (Exception e) {
-                log.error("cannot creat kafka producer {}", e.getMessage(), e);
-            }
-            Thread.currentThread().setContextClassLoader(oldClassLoader);
+            // the adapter creates the producer now and again whenever it has to replace a broken one
+            adapter = new KafkaAdapter(() -> createProducer(properties), identityHost, identityPort, kafkaHost + ":" + kafkaPort);
         } else {
             log.info("Kafka Server not set");
         }
@@ -98,6 +88,17 @@ public class BpandaEventListenerProviderFactory implements EventListenerProvider
         }
     }
 
+    private static KafkaProducer createProducer(Properties properties) {
+        // the producer threads inherit the context class loader of the creating thread
+        ClassLoader oldClassLoader = Thread.currentThread().getContextClassLoader();
+        Thread.currentThread().setContextClassLoader(null);
+        try {
+            return new KafkaProducer<>(properties);
+        } finally {
+            Thread.currentThread().setContextClassLoader(oldClassLoader);
+        }
+    }
+
     private static Properties getProperties(String kafkaHost, String kafkaPort) {
         Properties properties = new Properties();
         String bootstrapServer = String.format("https://%s:%s", kafkaHost, kafkaPort);
@@ -106,6 +107,10 @@ public class BpandaEventListenerProviderFactory implements EventListenerProvider
         properties.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class.getName());
 
         properties.put("retries", 3); // retries on transient errors and load balancing disconnection
+        // fail fast if the broker is not reachable, so that Keycloak threads are not blocked for minutes
+        properties.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, 5000);
+        properties.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 5000);
+        properties.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 10000);
         properties.put("max.request.size", 1024 * 1024); // limit request size to 1MB            properties.put("bootstrap.servers", bootstrapServer);
         return properties;
     }
@@ -126,6 +131,9 @@ public class BpandaEventListenerProviderFactory implements EventListenerProvider
 
     @Override
     public void close() {
+        if (null != adapter) {
+            adapter.close();
+        }
         if (null != bpandaInfluxDBClient) {
             bpandaInfluxDBClient.close();
         }
@@ -138,8 +146,11 @@ public class BpandaEventListenerProviderFactory implements EventListenerProvider
 
 
     private void sendStatusUpdateForSession(KeycloakSession session) {
-        // nur jedes fünfte Mal senden, damit der erster Udate zeitnah kommt, ohne das System zu fluten
-        if((++counter %5) == 0) {
+        // Kafka-Producer prüfen und bei Bedarf neu erzeugen; danach sofort anmelden (Status senden)
+        boolean producerReplaced = this.adapter != null && this.adapter.checkHealth();
+        // nur jedes fünfte Mal senden, damit das erste Update zeitnah kommt, ohne das System zu fluten
+        boolean statusDue = (++counter % 5) == 0;
+        if (producerReplaced || statusDue) {
             if (session != null && session.getContext() != null && this.adapter != null) {
                 String allRealms = session.realms().getRealmsStream().map(RealmModel::getName).collect(Collectors.joining(","));
                 long realmCount = session.realms().getRealmsStream().count();

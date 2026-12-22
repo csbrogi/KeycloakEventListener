@@ -11,7 +11,7 @@ mvn clean package
 # Compile only
 mvn compile
 
-# Run tests (none currently defined)
+# Run tests (JUnit 5 + Mockito, src/test)
 mvn test
 ```
 
@@ -46,7 +46,7 @@ This is a **Keycloak SPI plugin** that intercepts Keycloak authentication and ad
 | `BpandaEventListenerProviderFactory` | Factory (Keycloak SPI entry point); initializes Kafka producer, InfluxDB client, and a scheduled status-update task |
 | `BpandaEventListenerProvider` | Per-session listener; handles event routing and user-attribute stamping |
 | `KeycloakEventHandlerFactory` | Creates the correct handler for each admin event resource+operation; checks `EVENT_SOURCE` env var to pick Keycloak-native vs. SCIM handlers |
-| `KafkaAdapter` | Serializes models to Protobuf and publishes to Kafka |
+| `KafkaAdapter` | Serializes models to Protobuf and publishes to Kafka. One instance is shared by all providers and owns the producer: `checkHealth()` (called by the status timer) replaces the producer after 3 failed sends/probes (at most every 30 s) and the status message is then sent immediately |
 | `BpandaInfluxDBClient` | Async writes of error/metric measurements to InfluxDB |
 | `handler/*` | One handler class per resource × operation combination (UserCreated, GroupDeleted, etc.) |
 | `model/*` | POJOs deserialized from Keycloak admin event representation JSON |

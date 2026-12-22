@@ -18,7 +18,7 @@ _\protoc-25.1-win64\bin\protoc.exe -I=C:\Users\csbrogi\bpanda-backend\modules\li
 Build with _mvn package_
 
 #Installation
-Buid the targe and copy the file target/keycloak-event-listener-jar-with-dependencies.jar to keycloak's standalone/deployments directory 
+Build the target and copy the file target/keycloak-event-listener-jar-with-dependencies.jar to keycloak's standalone/deployments directory 
  
 #Environment
 - <i>KAFKA_PORT</i>, <i>KAFKA_HOST</i> when set, events are send to this kafka

@@ -57,7 +57,8 @@ class BpandaEventListenerProviderTest {
     }
 
     private BpandaEventListenerProvider provider(KafkaProducer producer, BpandaInfluxDBClient influx) {
-        return new BpandaEventListenerProvider("host", "8080", producer, influx, session, "kafka:9092",
+        KafkaAdapter adapter = new KafkaAdapter(producer == null ? null : () -> producer, "host", "8080", "kafka:9092");
+        return new BpandaEventListenerProvider(adapter, influx, session,
                 "LOGIN_ERROR,REFRESH_TOKEN_ERROR", "expired_code,cookie_not_found,session_expired");
     }
 
